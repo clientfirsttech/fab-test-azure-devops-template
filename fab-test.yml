@@ -1,0 +1,57 @@
+# fab-test.yml -- optional config-file front door for the fab-test CLI.
+#
+# Every key below is entirely optional and commented out: an absent key
+# falls back to its environment variable (where one exists) and then its
+# packaged default. Uncomment and edit only the settings you want to pin.
+#
+# Precedence for every setting: CLI flag > environment variable >
+# this file > packaged default. Run `fab-test config --show` to see the
+# effective value and origin of each setting right now.
+
+artifact_dir: sample              # root to discover artifacts (repo root for `fab-test local`)
+# output_dir: fab-test-results      # root for result envelopes and the run manifest
+# jobs: 1                          # artifacts to run in parallel for the same analyzer
+# format: text                     # text | json
+# timeout: 200                     # per-artifact subprocess timeout in seconds [env: ANALYZER_TIMEOUT]
+#                                   # (playwright scales this up on its own for a large matrix;
+#                                   # setting this overrides that)
+# verbosity: default               # summary | default | verbose | debug [env: ANALYZER_VERBOSITY]
+#                                   # summary = -q (one line per artifact); -q/-v flags override this
+# environment: DEV                 # default environment label [env: FABRIC_ENVIRONMENT]
+# workspace: Sales Dev             # default workspace name or GUID [env: FABRIC_WORKSPACE_ID]
+# playwright_user_name: analyst@contoso.com
+#                                  # effective-identity UPN for RLS embed tokens
+#                                  # [env: PLAYWRIGHT_USER_NAME]; only used for
+#                                  # cases that carry a discovered role
+# playwright_config: .fab-test/playwright.yml
+#                                  # optional local/Azure YAML [env: PLAYWRIGHT_CONFIG_PATH]
+
+# Rule overlays: deltas applied to a packaged ruleset instead of forking it.
+# rules:
+#   bpa:
+#     disable: [RULE_ID]                  # remove a rule from the effective ruleset
+#     severity: {RULE_ID: warning}        # info | warning | error
+#     extend: path/to/extra-rules.json    # append rules from another file
+#   pbir:
+#     disable: [RULE_ID]
+#     severity: {RULE_ID: warning}        # warning | error (PBIR Inspector has no "info" level)
+#   rdl:
+#     disable: {LAY-04: "why it does not apply here"}   # or a list: [LAY-04]
+#     severity: {QRY-07: info}            # info | warning | error
+#     settings:                           # thresholds; each is checked against its range
+#       DS-04: {min_similarity: 0.9}          # number 0.5-1.0; Share one dataset across data regions
+#       QRY-07: {max_lines: 50}               # whole number 1-10000; Move complex SQL into views or procs
+#       PRM-03: {max_parameters: 5}           # whole number 1-100; Keep the parameter count low
+#       SUB-02: {max_subreports: 49}          # whole number 0-49; Stay under 50 subreports per main report
+#       ACC-06: {min_contrast: 4.5, min_contrast_large: 3.0}  # min_contrast number 1.0-21.0, min_contrast_large number 1.0-21.0; Text contrast is at least 4.5:1
+
+# Ship analyzer telemetry to a Fabric Eventhouse and/or a Fabric Lakehouse.
+# A configured destination is the enablement -- there is no separate on/off
+# flag. Either, both, or neither section may be present.
+# telemetry:
+#   eventhouse:
+#     uri: https://<cluster>.kusto.fabric.microsoft.com       # [env: EVENTHOUSE_URI]
+#     database: <database-name>                               # [env: EVENTHOUSE_DATABASE]
+#   lakehouse:
+#     workspace: <workspace-name-or-guid>                     # [env: LAKEHOUSE_WORKSPACE]
+#     lakehouse: <lakehouse-name>                              # [env: LAKEHOUSE_NAME]

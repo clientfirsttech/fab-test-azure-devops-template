@@ -1,0 +1,20 @@
+DEFINE
+
+	FUNCTION NumCharacters.DEV.Tests = () => 
+	
+		VAR __DS0FilterTable = 
+		TREATAS({"Good"}, 'AlignmentDim'[Alignment])
+
+		VAR __DS0FilterTable2 = 
+			TREATAS({DATE(2026, 2, 1)}, 'DateDim'[Date])
+
+		VAR _TestCase =
+			SUMMARIZECOLUMNS(
+				__DS0FilterTable,
+				__DS0FilterTable2,
+				"Number_of_Characters", IGNORE('MarvelFact'[Number of Characters])
+			)
+			
+		RETURN PQL.Assert.ShouldNotBeNullOrBlank("Number of Characters Shouldn't Shown Blank When No Characters Found Based on Filters", _TestCase)
+
+EVALUATE NumCharacters.DEV.Tests()

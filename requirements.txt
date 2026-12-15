@@ -1,0 +1,2 @@
+# Pinned: 1.9.0b11 is a pre-release, and --pre would also admit pre-releases of dependencies.
+cft-fab-test[telemetry,telemetry-lakehouse]==1.9.0b11

@@ -1,0 +1,120 @@
+# Static analysis -> publish and refresh -> DAX tests, with fab-test telemetry from each analyzer.
+# Runs when the semantic model or report under sample/ changes on main, or on demand.
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [sample]
+
+pr: none
+
+pool:
+  # BPA and PBIR Inspector ship Windows binaries.
+  vmImage: windows-latest
+
+variables:
+  # Credentials, workspace and telemetry destinations; see README.
+  - group: fab-test-telemetry
+  # fab-test reads these names for each telemetry record's origin, repository, branch, commit, run and actor.
+  - name: AZURE_DEVOPS
+    value: 'true'
+  - name: GITHUB_REPOSITORY
+    value: $(Build.Repository.Name)
+  - name: GITHUB_REF_NAME
+    value: $(Build.SourceBranchName)
+  - name: GITHUB_SHA
+    value: $(Build.SourceVersion)
+  - name: GITHUB_RUN_ID
+    value: $(Build.BuildId)
+  - name: GITHUB_ACTOR
+    value: $(Build.RequestedForEmail)
+
+stages:
+  - stage: StaticAnalysis
+    displayName: Static analysis
+    jobs:
+      - job: Analyze
+        displayName: BPA and PBIR Inspector
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - script: pip install -r requirements.txt
+            displayName: Install fab-test
+
+          - script: fab-test bpa
+            displayName: Semantic model (BPA)
+            env:
+              # Secret variables reach a script only when mapped here.
+              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          - script: fab-test pbir
+            displayName: Report (PBIR Inspector)
+            # Run even when BPA failed, so both results and their telemetry are recorded.
+            condition: succeededOrFailed()
+            env:
+              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish results
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: fab-test-results
+              artifact: static-analysis
+
+  - stage: Publish
+    displayName: Publish and refresh
+    # Skipped when static analysis found an error.
+    dependsOn: StaticAnalysis
+    jobs:
+      - job: Deploy
+        displayName: Publish to Fabric and refresh
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - script: pip install -r deployment/requirements.txt
+            displayName: Install fabric-cicd
+
+          - script: python deployment/deploy.py
+            displayName: Publish semantic model and report, refresh model
+            env:
+              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+              FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
+
+  - stage: Test
+    displayName: DAX tests
+    dependsOn: Publish
+    jobs:
+      - job: PqlTest
+        displayName: pql-test
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - script: pip install -r requirements.txt
+            displayName: Install fab-test
+
+          # Runs every *.DEV.Tests.dax file in the model against the published copy; a failed test fails the run.
+          - script: fab-test pql-test --env DEV "$(FABRIC_WORKSPACE_ID).Workspace/SampleModel.SemanticModel"
+            displayName: Test published semantic model
+            env:
+              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish results
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: fab-test-results
+              artifact: dax-tests

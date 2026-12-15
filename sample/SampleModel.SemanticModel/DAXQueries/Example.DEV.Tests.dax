@@ -1,0 +1,18 @@
+DEFINE
+
+	FUNCTION Example.DEV.Tests = () => 
+	
+		VAR __GoodFilter = 
+		TREATAS({"Good"}, 'AlignmentDim'[Alignment])
+
+		VAR _Test1 =
+		SUMMARIZECOLUMNS(
+			__GoodFilter,
+			"Number_of_Characters", IGNORE('MarvelFact'[Number of Characters])
+		)
+			
+		RETURN UNION(
+			PQL.Assert.ShouldNotBeNullOrBlank("Number of Good Aligned Characters should not be blank or null",_Test1),
+			PQL.Assert.ShouldEqual("Number of Good Aligned Characters is 4636",4636,_Test1))
+
+EVALUATE Example.DEV.Tests()

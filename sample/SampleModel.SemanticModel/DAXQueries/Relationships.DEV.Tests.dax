@@ -1,0 +1,10 @@
+DEFINE
+
+	FUNCTION Relationships.DEV.Tests = () => 
+	
+			UNION(
+			PQL.Assert.Relationship.ShouldExist("Relationship Between Date Dim and Marvel Fact Should Exist","MarvelFact","DateID","DateDim","DateID"),
+			PQL.Assert.Relationship.ShouldExist("Relationship Between Eye Color Dim and Marvel Fact Should Exist","MarvelFact","EyeID","EyeColorDim","EyeID","Many","One"))
+			
+
+EVALUATE Relationships.DEV.Tests()

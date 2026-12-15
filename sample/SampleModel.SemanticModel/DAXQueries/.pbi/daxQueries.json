@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "tabOrder": [
+    "DataQuality.ANY.Tests",
+    "QuickChecks.PROD.Tests",
+    "Example.DEV.Tests",
+    "Relationships.DEV.Tests",
+    "Retrieve Tests",
+    "Query 1",
+    "Query 2"
+  ],
+  "defaultTab": "Query 2"
+}

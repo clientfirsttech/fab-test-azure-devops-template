@@ -1,0 +1,35 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Power BI Desktop local state (cache holds model data; localSettings holds remote item IDs)
+**/.pbi/cache.abf
+**/.pbi/localSettings.json
+
+# fab-test: downloaded tools and run results (added by fab-test init)
+.fab-test-tools/
+fab-test-results/
