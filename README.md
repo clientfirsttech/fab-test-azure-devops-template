@@ -76,7 +76,7 @@ The first run publishes `SampleModel` (semantic model and report) to the workspa
    git push
    ```
 
-The push starts the pipeline. Open the run to watch the three stages. Each stage publishes its result files as a pipeline artifact: `static-analysis` and `dax-tests`.
+The push starts the pipeline. Open the run to watch the three stages. The **List ... tests** steps print every test, passed and failed. Each stage publishes its result files as a pipeline artifact: `static-analysis` and `dax-tests`.
 
 You can also edit the files under `sample/` directly in Azure Repos. Any commit to `main` that changes `sample/` starts a run.
 
@@ -128,6 +128,7 @@ In the Lakehouse, each run writes `Files/fab-test-telemetry/<table>/<run_id>.jso
 | [requirements.txt](requirements.txt) | `cft-fab-test` with its Eventhouse and Lakehouse extras, pinned exactly because it is a pre-release |
 | [fab-test.yml](fab-test.yml) | `fab-test` settings. `artifact_dir: sample` points it at the sample project. |
 | [deployment/deploy.py](deployment/deploy.py) | Publishes every model and report in `sample/` with [`fabric-cicd`](https://pypi.org/project/fabric-cicd/), then refreshes each model through the Power BI REST API and waits for it to finish |
+| [scripts/show_results.py](scripts/show_results.py) | Prints every BPA, PBIR Inspector and DAX test to the log. `fab-test` itself prints only counts. |
 | [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX test functions in `SampleModel.SemanticModel/definition/functions.tmdl`, with query copies in `DAXQueries/*.Tests.dax` |
 
 The DAX test stage runs `fab-test pql-test --env DEV`, which runs every `<name>.DEV.Tests` function in every published model. To test your own project, replace the contents of `sample/`.

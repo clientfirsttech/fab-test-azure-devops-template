@@ -52,6 +52,10 @@ stages:
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
 
+          - script: python scripts/show_results.py bpa
+            displayName: List BPA tests
+            condition: succeededOrFailed()
+
           - script: fab-test pbir
             displayName: Reports (PBIR Inspector)
             # Run even when BPA failed, so both results and their telemetry are recorded.
@@ -60,6 +64,10 @@ stages:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          - script: python scripts/show_results.py pbir
+            displayName: List PBIR Inspector tests
+            condition: succeededOrFailed()
 
           - task: PublishPipelineArtifact@1
             displayName: Publish results
@@ -112,6 +120,10 @@ stages:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          - script: python scripts/show_results.py pql_test
+            displayName: List DAX tests
+            condition: succeededOrFailed()
 
           # fab-test exits 0 when it could not run any test, so check each model's result.
           - pwsh: |
