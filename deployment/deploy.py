@@ -33,6 +33,9 @@ def required_env(name):
     value = os.environ.get(name, "").strip()
     if not value:
         raise RuntimeError(f"Required pipeline variable {name} is not set.")
+    # Azure DevOps passes an undefined variable through as its literal "$(NAME)".
+    if value.startswith("$("):
+        raise RuntimeError(f"Pipeline variable {value[2:].rstrip(')')} is not set.")
     return value
 
 

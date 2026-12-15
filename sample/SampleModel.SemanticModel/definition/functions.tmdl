@@ -1398,7 +1398,8 @@ function 'DataQuality.ANY.Tests' = ```
 				
 				PQL.Assert.ShouldBeTrue(
 					"DateDim Year should be reasonable range",
-					MINX('DateDim', 'DateDim'[Year]) >= 1900 && MAXX('DateDim', 'DateDim'[Year]) <= 2100
+					// DateID 0 is the placeholder row for unknown dates (year 1).
+					MINX(FILTER('DateDim', 'DateDim'[DateID] <> 0), 'DateDim'[Year]) >= 1900 && MAXX('DateDim', 'DateDim'[Year]) <= 2100
 				),
 				
 				// Date validations
