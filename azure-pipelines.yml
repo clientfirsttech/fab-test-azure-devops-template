@@ -105,7 +105,7 @@ stages:
           - script: pip install -r requirements.txt
             displayName: Install fab-test
 
-          # Runs each model's *.DEV.Tests.dax files against its published copy; a failed test fails the run.
+          # Runs each model's <name>.DEV.Tests functions in its published copy; a failed test fails the run.
           - script: fab-test pql-test --env DEV --workspace-id "$(FABRIC_WORKSPACE_ID)"
             displayName: Test published semantic models
             env:
@@ -119,8 +119,16 @@ stages:
               $untested = $false
               foreach ($model in Get-ChildItem sample -Recurse -Directory -Filter *.SemanticModel) {
                 $name = $model.Name -replace '\.SemanticModel$'
-                if (-not (Get-ChildItem -LiteralPath $model.FullName -Recurse -File -Filter *.DEV.Tests.dax)) {
-                  Write-Host "##vso[task.logissue type=warning]$name has no *.DEV.Tests.dax files, so it was not tested."
+                # Tests run from functions saved in the model; a .dax file alone does not run.
+                $functions = @(Get-ChildItem -LiteralPath "$($model.FullName)/definition" -Recurse -File -Filter *.tmdl |
+                  Select-String -Pattern "^function '?([^'=]+\.DEV\.Tests?)'?\s*=" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+                $files = @(Get-ChildItem -LiteralPath $model.FullName -Recurse -File -Filter *.DEV.Tests.dax | ForEach-Object BaseName)
+                foreach ($file in $files | Where-Object { $_ -notin $functions }) {
+                  Write-Host "##vso[task.logissue type=error]$name has $file.dax, but the model has no $file function, so it did not run."
+                  $failed = $true
+                }
+                if (-not $functions) {
+                  Write-Host "##vso[task.logissue type=warning]$name has no DEV test functions, so it was not tested."
                   $untested = $true
                   continue
                 }

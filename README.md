@@ -82,7 +82,7 @@ You can also edit the files under `sample/` directly in Azure Repos. Any commit 
 
 ### See a failure
 
-Open `sample/SampleModel.SemanticModel/DAXQueries/Example.DEV.Tests.dax` and change `4636` to `4637` on both lines. Commit and push to `main`. Static analysis and publish pass, and **DAX tests** fails. The failure is still recorded in telemetry with `status` `failed`. Change it back to fix the run.
+Open `sample/SampleModel.SemanticModel/definition/functions.tmdl`, find `function 'Example.DEV.Tests'`, and change both `4636` values on its last line to `4637`. (Edit this file, not the `.dax` copy: the pipeline runs the test functions saved in the model.) Commit and push to `main`. Static analysis and publish pass, and **DAX tests** fails. The failure is still recorded in telemetry with `status` `failed`. Change it back to fix the run.
 
 An error-level BPA or PBIR finding stops the run at **Static analysis**, so nothing is published.
 
@@ -92,7 +92,7 @@ Save the new PBIP project under `sample/`, then commit and push to `main`. The p
 
 - **Keep the folder name and display name the same.** A model whose `.platform` file says `"displayName": "Sales"` must be in a folder named `Sales.SemanticModel`. Publishing stops with an error if they differ.
 - **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed stage.
-- **Add DAX tests.** Put at least one `<name>.DEV.Tests.dax` file in the model's `DAXQueries` folder. A model without one is still published and refreshed, but the run finishes with a warning that it was not tested.
+- **Add DAX tests.** Install the [PQL.Assert](https://daxlib.org/package/PQL.Assert/) functions in the model and save at least one test function named `<name>.DEV.Tests` in it. In Power BI Desktop's DAX query view, define the function, then select **Update model with changes**. A `.dax` file in `DAXQueries` does not run unless the model has a function with the same name; the run fails if it is missing. A model with no DEV tests is still published and refreshed, but the run finishes with a warning that it was not tested.
 
 Models are refreshed one after another. If one refresh fails, the others still run, and then the stage fails and names each model that failed.
 
@@ -128,9 +128,9 @@ In the Lakehouse, each run writes `Files/fab-test-telemetry/<table>/<run_id>.jso
 | [requirements.txt](requirements.txt) | `cft-fab-test` with its Eventhouse and Lakehouse extras, pinned exactly because it is a pre-release |
 | [fab-test.yml](fab-test.yml) | `fab-test` settings. `artifact_dir: sample` points it at the sample project. |
 | [deployment/deploy.py](deployment/deploy.py) | Publishes every model and report in `sample/` with [`fabric-cicd`](https://pypi.org/project/fabric-cicd/), then refreshes each model through the Power BI REST API and waits for it to finish |
-| [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX tests in `SampleModel.SemanticModel/DAXQueries/*.Tests.dax` |
+| [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX test functions in `SampleModel.SemanticModel/definition/functions.tmdl`, with query copies in `DAXQueries/*.Tests.dax` |
 
-The DAX test stage runs `fab-test pql-test --env DEV`, which picks up every `*.DEV.Tests.dax` file in every model. To test your own project, replace the contents of `sample/`.
+The DAX test stage runs `fab-test pql-test --env DEV`, which runs every `<name>.DEV.Tests` function in every published model. To test your own project, replace the contents of `sample/`.
 
 ## Run locally (optional)
 

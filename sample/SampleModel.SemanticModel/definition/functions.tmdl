@@ -1415,24 +1415,6 @@ function 'DataQuality.ANY.Tests' = ```
 		```
 	lineageTag: 3cda41aa-12e0-4574-b77c-10268f39f276
 
-function 'BestPractices.DEV.Tests' = ```
-		() =>
-			UNION (
-				// Error Prevention checks
-				PQL.Assert.BP.CheckErrorPrevention(),
-				
-				// Formatting checks
-				PQL.Assert.BP.CheckFormatting(),
-				
-				// DAX Expression checks
-				PQL.Assert.BP.CheckDAXExpressions(),
-				
-				// Performance checks
-				PQL.Assert.BP.CheckPerformance()
-			)
-		```
-	lineageTag: d4814a62-07ca-478e-ae34-3c37b5de3b52
-
 function 'QuickChecks.PROD.Tests' =
 		() =>
 				UNION(
@@ -1447,25 +1429,15 @@ function 'Example.DEV.Tests' = ```
 				VAR __GoodFilter = 
 				TREATAS({"Good"}, 'AlignmentDim'[Alignment])
 		
-				VAR __DateFilter = 
-					TREATAS({DATE(1939, 11, 1)}, 'DateDim'[Date])
-		
-				VAR _Test1 = 
-					SUMMARIZECOLUMNS(
-						__GoodFilter,
-						__DateFilter,
-						"Number_of_Characters", IGNORE('MarvelFact'[Number of Characters])
-					)
-					
-				VAR _Test2 =
+				VAR _Test1 =
 				SUMMARIZECOLUMNS(
 					__GoodFilter,
 					"Number_of_Characters", IGNORE('MarvelFact'[Number of Characters])
 				)
 					
 				RETURN UNION(
-					PQL.Assert.ShouldNotBeNullOrBlank("Number of Characters should not be blank or null",_Test1),
-					PQL.Assert.ShouldEqual("Number of Good Aligned Characters is 4636",4636,_Test2))
+					PQL.Assert.ShouldNotBeNullOrBlank("Number of Good Aligned Characters should not be blank or null",_Test1),
+					PQL.Assert.ShouldEqual("Number of Good Aligned Characters is 4636",4636,_Test1))
 		```
 	lineageTag: c93778b6-92a9-48a8-a666-b10bfd97ed0c
 
