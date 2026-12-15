@@ -6,9 +6,9 @@ When you change anything under [sample/](sample/) on `main`, the pipeline runs t
 
 | Stage | What it does | Fails when |
 |---|---|---|
-| **Static analysis** | `fab-test bpa` checks the semantic model (Best Practice Analyzer). `fab-test pbir` checks the report (PBIR Inspector). | Either finds an error-level issue |
-| **Publish and refresh** | Publishes the semantic model and report to a Fabric workspace, then refreshes the model | Publish or refresh fails |
-| **DAX tests** | `fab-test pql-test` runs the model's DAX tests against the published model | Any test fails |
+| **Static analysis** | `fab-test bpa` checks each semantic model (Best Practice Analyzer). `fab-test pbir` checks each report (PBIR Inspector). | Either finds an error-level issue |
+| **Publish and refresh** | Publishes every semantic model and report to a Fabric workspace, then refreshes each model | Publish or any refresh fails |
+| **DAX tests** | `fab-test pql-test` runs each model's DAX tests against its published copy | Any test fails or cannot run |
 
 Each stage runs only if the one before it passed. Every `fab-test` step sends its result to an Eventhouse and/or Lakehouse, including failed runs. `fab-test` is installed from PyPI as [`cft-fab-test`](https://pypi.org/project/cft-fab-test/).
 
@@ -86,6 +86,16 @@ Open `sample/SampleModel.SemanticModel/DAXQueries/Example.DEV.Tests.dax` and cha
 
 An error-level BPA or PBIR finding stops the run at **Static analysis**, so nothing is published.
 
+## Add another semantic model
+
+Save the new PBIP project under `sample/`, then commit and push to `main`. The pipeline finds every model and report there, so you don't edit `azure-pipelines.yml` or `deploy.py`. For each new model:
+
+- **Keep the folder name and display name the same.** A model whose `.platform` file says `"displayName": "Sales"` must be in a folder named `Sales.SemanticModel`. Publishing stops with an error if they differ.
+- **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed stage.
+- **Add DAX tests.** Put at least one `<name>.DEV.Tests.dax` file in the model's `DAXQueries` folder. A model without one is still published and refreshed, but the run finishes with a warning that it was not tested.
+
+Models are refreshed one after another. If one refresh fails, the others still run, and then the stage fails and names each model that failed.
+
 ## See the telemetry
 
 Records from BPA and PBIR go to the `fabric_static_analysis` table. Records from the DAX tests go to `fabric_dynamic_analysis`. Each table has one `Data` column that holds the whole record. Query them in the KQL database:
@@ -117,10 +127,10 @@ In the Lakehouse, each run writes `Files/fab-test-telemetry/<table>/<run_id>.jso
 | [azure-pipelines.yml](azure-pipelines.yml) | The three stages. It maps Azure DevOps build variables onto the names `fab-test` reads for each record's repository, branch, commit, run and actor, and sets `AZURE_DEVOPS=true` so `origin` is `azure-devops`. |
 | [requirements.txt](requirements.txt) | `cft-fab-test` with its Eventhouse and Lakehouse extras, pinned exactly because it is a pre-release |
 | [fab-test.yml](fab-test.yml) | `fab-test` settings. `artifact_dir: sample` points it at the sample project. |
-| [deployment/deploy.py](deployment/deploy.py) | Publishes the model and report with [`fabric-cicd`](https://pypi.org/project/fabric-cicd/), then refreshes the model through the Power BI REST API and waits for the refresh to finish |
+| [deployment/deploy.py](deployment/deploy.py) | Publishes every model and report in `sample/` with [`fabric-cicd`](https://pypi.org/project/fabric-cicd/), then refreshes each model through the Power BI REST API and waits for it to finish |
 | [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX tests in `SampleModel.SemanticModel/DAXQueries/*.Tests.dax` |
 
-The DAX test stage runs `fab-test pql-test --env DEV`, which picks up every `*.DEV.Tests.dax` file. To test your own project, replace `sample/` and change `SampleModel` in `deployment/deploy.py` and `azure-pipelines.yml`.
+The DAX test stage runs `fab-test pql-test --env DEV`, which picks up every `*.DEV.Tests.dax` file in every model. To test your own project, replace the contents of `sample/`.
 
 ## Run locally (optional)
 

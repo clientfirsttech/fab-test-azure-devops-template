@@ -1,4 +1,4 @@
-"""Publish sample/ (semantic model and report) to a Fabric workspace, then refresh the model.
+"""Publish every semantic model and report in sample/ to a Fabric workspace, then refresh each model.
 
 Reads FABRIC_WORKSPACE_ID, FABRIC_TENANT_ID, FABRIC_SERVICE_PRINCIPAL_ID and
 FABRIC_SERVICE_PRINCIPAL_SECRET, and writes fab-test-results/deployment.json.
@@ -21,9 +21,9 @@ FABRIC_API = "https://api.fabric.microsoft.com/v1"
 POWER_BI_API = "https://api.powerbi.com/v1.0/myorg"
 FABRIC_SCOPE = "https://api.fabric.microsoft.com/.default"
 POWER_BI_SCOPE = "https://analysis.windows.net/powerbi/api/.default"
-MODEL_NAME = "SampleModel"
 ITEM_TYPES = ["SemanticModel", "Report"]
 REPOSITORY = Path(__file__).resolve().parents[1]
+SAMPLE_DIR = REPOSITORY / "sample"
 RESULTS_DIR = REPOSITORY / "fab-test-results"
 REFRESH_TIMEOUT_SECONDS = 3600
 REFRESH_POLL_INTERVAL_SECONDS = 10
@@ -54,6 +54,28 @@ def api_request(method, url, token, body=None):
         raise RuntimeError(
             f"API request failed with HTTP {error.code}: {details}"
         ) from None
+
+
+def discover_semantic_models(directory):
+    """Return the display name of every semantic model under directory."""
+    names = []
+    for platform_file in sorted(directory.rglob(".platform")):
+        metadata = json.loads(platform_file.read_text(encoding="utf-8"))["metadata"]
+        if metadata["type"] != "SemanticModel":
+            continue
+        name = metadata["displayName"]
+        # The DAX test stage finds the published model by its folder name.
+        if platform_file.parent.name != f"{name}.SemanticModel":
+            raise RuntimeError(
+                f"Folder {platform_file.parent.name!r} must be named "
+                f"'{name}.SemanticModel' to match its displayName in .platform."
+            )
+        if name in names:
+            raise RuntimeError(f"Multiple semantic models in {directory} are named {name!r}.")
+        names.append(name)
+    if not names:
+        raise RuntimeError(f"No semantic models were found in {directory}.")
+    return names
 
 
 def find_semantic_model_id(items, model_name):
@@ -182,48 +204,53 @@ def main():
     client_id = required_env("FABRIC_SERVICE_PRINCIPAL_ID")
     client_secret = required_env("FABRIC_SERVICE_PRINCIPAL_SECRET")
     output_path = RESULTS_DIR / "deployment.json"
+    model_names = discover_semantic_models(SAMPLE_DIR)
     credential = ClientSecretCredential(
         tenant_id=tenant_id,
         client_id=client_id,
         client_secret=client_secret,
     )
+    models = [{"name": name, "refresh_status": "pending"} for name in model_names]
     manifest = {
         "items": ITEM_TYPES,
-        "model": MODEL_NAME,
         "deployment_status": "running",
-        "refresh_status": "pending",
+        "models": models,
     }
 
     try:
         workspace = FabricWorkspace(
             workspace_id=workspace_id,
-            repository_directory=str(REPOSITORY / "sample"),
+            repository_directory=str(SAMPLE_DIR),
             token_credential=credential,
             item_type_in_scope=ITEM_TYPES,
         )
         publish_all_items(workspace)
         model_token = credential.get_token(FABRIC_SCOPE).token
-        model_id = find_semantic_model_id(
-            list_semantic_models(workspace_id, model_token), MODEL_NAME
-        )
+        items = list_semantic_models(workspace_id, model_token)
+        model_ids = {name: find_semantic_model_id(items, name) for name in model_names}
         manifest["deployment_status"] = "completed"
         write_manifest(output_path, manifest)
+        print(f"Published semantic models: {', '.join(model_names)}.", flush=True)
 
-        print("Semantic model and report published.", flush=True)
-        try:
-            refresh_semantic_model(workspace_id, model_id, credential)
-        except (AzureError, OSError, RuntimeError) as error:
-            manifest["refresh_status"] = "failed"
-            message = str(error)
-            for value in (workspace_id, tenant_id, client_id, client_secret):
-                message = message.replace(value, "[redacted]")
-            manifest["refresh_error"] = message
+        # Refresh every model even when one fails, so a run reports all failures.
+        failures = []
+        for model in models:
+            name = model["name"]
+            try:
+                refresh_semantic_model(workspace_id, model_ids[name], credential)
+                model["refresh_status"] = "completed"
+                print(f"{name}: refresh completed.", flush=True)
+            except (AzureError, OSError, RuntimeError) as error:
+                message = str(error)
+                for value in (workspace_id, tenant_id, client_id, client_secret):
+                    message = message.replace(value, "[redacted]")
+                model["refresh_status"] = "failed"
+                model["refresh_error"] = message
+                failures.append(f"{name}: {message}")
+                print(f"{name}: refresh failed.", flush=True)
             write_manifest(output_path, manifest)
-            raise
-
-        manifest["refresh_status"] = "completed"
-        write_manifest(output_path, manifest)
-        print("Semantic model refresh completed.", flush=True)
+        if failures:
+            raise RuntimeError("Refresh failed for " + "; ".join(failures))
     finally:
         credential.close()
 

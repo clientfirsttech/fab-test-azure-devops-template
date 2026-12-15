@@ -1,5 +1,6 @@
 # Static analysis -> publish and refresh -> DAX tests, with fab-test telemetry from each analyzer.
-# Runs when the semantic model or report under sample/ changes on main, or on demand.
+# Covers every semantic model and report under sample/; a new one needs no change here.
+# Runs when anything under sample/ changes on main, or on demand.
 trigger:
   branches:
     include: [main]
@@ -44,7 +45,7 @@ stages:
             displayName: Install fab-test
 
           - script: fab-test bpa
-            displayName: Semantic model (BPA)
+            displayName: Semantic models (BPA)
             env:
               # Secret variables reach a script only when mapped here.
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
@@ -52,7 +53,7 @@ stages:
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
 
           - script: fab-test pbir
-            displayName: Report (PBIR Inspector)
+            displayName: Reports (PBIR Inspector)
             # Run even when BPA failed, so both results and their telemetry are recorded.
             condition: succeededOrFailed()
             env:
@@ -83,7 +84,7 @@ stages:
             displayName: Install fabric-cicd
 
           - script: python deployment/deploy.py
-            displayName: Publish semantic model and report, refresh model
+            displayName: Publish semantic models and reports, refresh models
             env:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
@@ -104,13 +105,39 @@ stages:
           - script: pip install -r requirements.txt
             displayName: Install fab-test
 
-          # Runs every *.DEV.Tests.dax file in the model against the published copy; a failed test fails the run.
-          - script: fab-test pql-test --env DEV "$(FABRIC_WORKSPACE_ID).Workspace/SampleModel.SemanticModel"
-            displayName: Test published semantic model
+          # Runs each model's *.DEV.Tests.dax files against its published copy; a failed test fails the run.
+          - script: fab-test pql-test --env DEV --workspace-id "$(FABRIC_WORKSPACE_ID)"
+            displayName: Test published semantic models
             env:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+
+          # fab-test exits 0 when it could not run any test, so check each model's result.
+          - pwsh: |
+              $failed = $false
+              $untested = $false
+              foreach ($model in Get-ChildItem sample -Recurse -Directory -Filter *.SemanticModel) {
+                $name = $model.Name -replace '\.SemanticModel$'
+                if (-not (Get-ChildItem -LiteralPath $model.FullName -Recurse -File -Filter *.DEV.Tests.dax)) {
+                  Write-Host "##vso[task.logissue type=warning]$name has no *.DEV.Tests.dax files, so it was not tested."
+                  $untested = $true
+                  continue
+                }
+                $envelope = "fab-test-results/pql_test/$name/envelope.json"
+                $result = if (Test-Path -LiteralPath $envelope) { Get-Content -LiteralPath $envelope -Raw | ConvertFrom-Json }
+                if ($result.status -ne 'passed') {
+                  $reason = if ($result) { $result.message } else { 'no result was written' }
+                  Write-Host "##vso[task.logissue type=error]$name DAX tests did not pass: $reason"
+                  $failed = $true
+                } else {
+                  Write-Host "$name $($result.message)"
+                }
+              }
+              if ($failed) { exit 1 }
+              if ($untested) { Write-Host '##vso[task.complete result=SucceededWithIssues]' }
+            displayName: Check every model was tested
+            condition: succeededOrFailed()
 
           - task: PublishPipelineArtifact@1
             displayName: Publish results
