@@ -67,7 +67,7 @@ def discover_semantic_models(directory):
         if metadata["type"] != "SemanticModel":
             continue
         name = metadata["displayName"]
-        # The DAX test stage finds the published model by its folder name.
+        # The DAX test job finds the published model by its folder name.
         if platform_file.parent.name != f"{name}.SemanticModel":
             raise RuntimeError(
                 f"Folder {platform_file.parent.name!r} must be named "

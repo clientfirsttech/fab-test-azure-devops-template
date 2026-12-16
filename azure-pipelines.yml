@@ -7,7 +7,12 @@ trigger:
   branches:
     include: [dev, main]
   paths:
-    include: [sample]
+    # Any model or report folder, directly in sample/ or in a subfolder. Paths are case-sensitive.
+    include:
+      - sample/*.SemanticModel/**
+      - sample/**/*.SemanticModel/**
+      - sample/*.Report/**
+      - sample/**/*.Report/**
 
 pr: none
 
@@ -43,11 +48,15 @@ variables:
       value: DEV
 
 stages:
-  - stage: StaticAnalysis
-    displayName: Static analysis
+  # One stage, because an exclusive lock is released when its stage ends. Splitting these jobs into stages
+  # would let another run publish between this run's publish and its DAX tests.
+  - stage: Validate
+    displayName: Analyze, publish and test
+    # Runs wait their turn. The default, runLatest, cancels waiting runs so their commits are never tested.
+    lockBehavior: sequential
     jobs:
       - job: Analyze
-        displayName: BPA and PBIR Inspector
+        displayName: Static analysis
         steps:
           - task: UsePythonVersion@0
             inputs:
@@ -88,20 +97,34 @@ stages:
               targetPath: fab-test-results
               artifact: static-analysis
 
-  - stage: Publish
-    displayName: Publish and refresh
-    # Skipped when static analysis found an error.
-    dependsOn: StaticAnalysis
-    jobs:
-      - job: Deploy
-        displayName: Publish to Fabric and refresh
-        steps:
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: '3.12'
+      # Only a deployment job can name an environment. Its exclusive lock covers every job in the stage.
+      - deployment: Deploy
+        displayName: Publish and refresh
+        # Skipped when static analysis found an error.
+        dependsOn: Analyze
+        environment: fab-test-dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # A deployment job downloads artifacts and skips checkout by default; this one needs the reverse.
+                - download: none
+                - checkout: self
 
-          - script: pip install -r deployment/requirements.txt
-            displayName: Install fabric-cicd
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: '3.12'
+
+                - script: pip install -r deployment/requirements.txt
+                  displayName: Install fabric-cicd
+
+                - script: python deployment/deploy.py
+                  displayName: Publish semantic models and reports, refresh models
+                  env:
+                    FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+                    FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+                    FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+                    FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
 
           - script: python deployment/deploy.py
             displayName: Publish semantic models and reports, refresh models
@@ -116,7 +139,8 @@ stages:
     dependsOn: Publish
     jobs:
       - job: PqlTest
-        displayName: pql-test
+        displayName: DAX tests
+        dependsOn: Deploy
         steps:
           - task: UsePythonVersion@0
             inputs:
