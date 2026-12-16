@@ -1,9 +1,11 @@
 # Static analysis -> publish and refresh -> DAX tests, with fab-test telemetry from each analyzer.
 # Covers every semantic model and report under sample/; a new one needs no change here.
-# Runs when a semantic model or report under sample/ changes on main, or on demand. Runs go one at a time; see the stage below.
+# Runs when anything under sample/ changes on dev or main, or on demand.
+# main publishes to FABRIC_WORKSPACE_ID and runs the PROD and ANY tests. Any other branch
+# publishes to FABRIC_DEV_WORKSPACE_ID and runs the DEV and ANY tests.
 trigger:
   branches:
-    include: [main]
+    include: [dev, main]
   paths:
     # Any model or report folder, directly in sample/ or in a subfolder. Paths are case-sensitive.
     include:
@@ -34,6 +36,16 @@ variables:
     value: $(Build.BuildId)
   - name: GITHUB_ACTOR
     value: $(Build.RequestedForEmail)
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+    - name: TARGET_WORKSPACE_ID
+      value: $(FABRIC_WORKSPACE_ID)
+    - name: TEST_ENVIRONMENT
+      value: PROD
+  - ${{ else }}:
+    - name: TARGET_WORKSPACE_ID
+      value: $(FABRIC_DEV_WORKSPACE_ID)
+    - name: TEST_ENVIRONMENT
+      value: DEV
 
 stages:
   # One stage, because an exclusive lock is released when its stage ends. Splitting these jobs into stages
@@ -114,6 +126,18 @@ stages:
                     FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
                     FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
 
+          - script: python deployment/deploy.py
+            displayName: Publish semantic models and reports, refresh models
+            env:
+              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
+              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
+              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+              FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
+
+  - stage: Test
+    displayName: DAX tests
+    dependsOn: Publish
+    jobs:
       - job: PqlTest
         displayName: DAX tests
         dependsOn: Deploy
@@ -125,50 +149,17 @@ stages:
           - script: pip install -r requirements.txt
             displayName: Install fab-test
 
-          # Runs each model's <name>.DEV.Tests functions in its published copy; a failed test fails the run.
-          - script: fab-test pql-test --env DEV --workspace-id "$(FABRIC_WORKSPACE_ID)"
+          # Runs the branch's tests and the ANY tests; fails if any test fails or cannot run.
+          - pwsh: deployment/test_models.ps1
             displayName: Test published semantic models
             env:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
+              FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
 
           - script: python scripts/show_results.py pql_test
             displayName: List DAX tests
-            condition: succeededOrFailed()
-
-          # fab-test exits 0 when it could not run any test, so check each model's result.
-          - pwsh: |
-              $failed = $false
-              $untested = $false
-              foreach ($model in Get-ChildItem sample -Recurse -Directory -Filter *.SemanticModel) {
-                $name = $model.Name -replace '\.SemanticModel$'
-                # Tests run from functions saved in the model; a .dax file alone does not run.
-                $functions = @(Get-ChildItem -LiteralPath "$($model.FullName)/definition" -Recurse -File -Filter *.tmdl |
-                  Select-String -Pattern "^function '?([^'=]+\.DEV\.Tests?)'?\s*=" | ForEach-Object { $_.Matches[0].Groups[1].Value })
-                $files = @(Get-ChildItem -LiteralPath $model.FullName -Recurse -File -Filter *.DEV.Tests.dax | ForEach-Object BaseName)
-                foreach ($file in $files | Where-Object { $_ -notin $functions }) {
-                  Write-Host "##vso[task.logissue type=error]$name has $file.dax, but the model has no $file function, so it did not run."
-                  $failed = $true
-                }
-                if (-not $functions) {
-                  Write-Host "##vso[task.logissue type=warning]$name has no DEV test functions, so it was not tested."
-                  $untested = $true
-                  continue
-                }
-                $envelope = "fab-test-results/pql_test/$name/envelope.json"
-                $result = if (Test-Path -LiteralPath $envelope) { Get-Content -LiteralPath $envelope -Raw | ConvertFrom-Json }
-                if ($result.status -ne 'passed') {
-                  $reason = if ($result) { $result.message } else { 'no result was written' }
-                  Write-Host "##vso[task.logissue type=error]$name DAX tests did not pass: $reason"
-                  $failed = $true
-                } else {
-                  Write-Host "$name $($result.message)"
-                }
-              }
-              if ($failed) { exit 1 }
-              if ($untested) { Write-Host '##vso[task.complete result=SucceededWithIssues]' }
-            displayName: Check every model was tested
             condition: succeededOrFailed()
 
           - task: PublishPipelineArtifact@1

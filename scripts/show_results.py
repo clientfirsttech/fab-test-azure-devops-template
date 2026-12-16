@@ -11,13 +11,20 @@ decides whether the run passes.
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
 
 RESULTS_DIR = Path("fab-test-results")
-# Azure DevOps colors log lines that start with these.
-COLORS = {"FAIL": "##[error]", "WARN": "##[warning]"}
+# Azure DevOps colors lines by prefix. GitHub would turn those prefixes into duplicate
+# annotations, so it gets ANSI colors. Anywhere else the output is plain.
+if os.environ.get("TF_BUILD"):
+    COLORS = {"FAIL": ("##[error]", ""), "WARN": ("##[warning]", "")}
+elif os.environ.get("GITHUB_ACTIONS"):
+    COLORS = {"FAIL": ("\x1b[31m", "\x1b[0m"), "WARN": ("\x1b[33m", "\x1b[0m")}
+else:
+    COLORS = {}
 ORDER = ["FAIL", "WARN", "SKIP", "PASS"]
 STATUS = {"pass": "PASS", "warning": "WARN", "error": "FAIL", "skip": "SKIP"}
 
@@ -57,9 +64,12 @@ def show(analyzer, envelope_path):
     tests = [describe(analyzer, test) for test in envelope.get("test_results") or []]
     tests.sort(key=lambda item: ORDER.index(item[0]))
 
-    print(f"{analyzer}: {envelope_path.parent.name}")
+    folder = envelope_path.parents[2].name
+    suffix = "" if folder == RESULTS_DIR.name else f" ({folder})"
+    print(f"{analyzer}: {envelope_path.parent.name}{suffix}")
     for status, text in tests:
-        print(f"{COLORS.get(status, '')}{status}  {text}")
+        start, end = COLORS.get(status, ("", ""))
+        print(f"{start}{status}  {text}{end}")
     if tests:
         counts = Counter(status for status, _ in tests)
         totals = ", ".join(f"{counts[s]} {s}" for s in ORDER if counts[s])
@@ -75,7 +85,8 @@ def main():
     analyzer = parser.parse_args().analyzer
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    envelopes = sorted((RESULTS_DIR / analyzer).glob("*/envelope.json"))
+    # DAX tests run once per environment, each in its own dax-<environment> folder.
+    envelopes = sorted(RESULTS_DIR.glob(f"**/{analyzer}/*/envelope.json"))
     if not envelopes:
         print(f"No {analyzer} results found under {RESULTS_DIR}.")
     for path in envelopes:
