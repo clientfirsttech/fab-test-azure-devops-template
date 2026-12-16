@@ -2,7 +2,7 @@
 .SYNOPSIS
   Runs the DAX tests of every semantic model under sample/ against its published copy.
 .DESCRIPTION
-  Reads FABRIC_WORKSPACE_ID and TEST_ENVIRONMENT, which azure-pipelines.yml sets by branch.
+  Reads FABRIC_WORKSPACE_ID and TEST_ENVIRONMENT, which azure-pipelines.yml passes in.
   Runs <name>.<TEST_ENVIRONMENT>.Tests functions, then <name>.ANY.Tests functions.
   Exits 1 if any model's tests fail or cannot run. Warns about a model that has no tests.
 #>

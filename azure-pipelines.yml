@@ -1,12 +1,11 @@
 # Static analysis -> publish and refresh -> DAX tests, with fab-test telemetry from each analyzer.
 # Covers every semantic model and report under sample/; a new one needs no change here.
-# Runs when a semantic model or report under sample/ changes on dev or main, or on demand.
+# Runs when a semantic model or report under sample/ changes on main, or on demand.
 # Runs go one at a time; see the stage below.
-# main publishes to FABRIC_WORKSPACE_ID and runs the PROD and ANY tests. Any other branch
-# publishes to FABRIC_DEV_WORKSPACE_ID and runs the DEV and ANY tests.
+# Publishes to FABRIC_WORKSPACE_ID and runs the PROD and ANY tests.
 trigger:
   branches:
-    include: [dev, main]
+    include: [main]
   paths:
     # Any model or report folder, directly in sample/ or in a subfolder. Paths are case-sensitive.
     include:
@@ -37,16 +36,9 @@ variables:
     value: $(Build.BuildId)
   - name: GITHUB_ACTOR
     value: $(Build.RequestedForEmail)
-  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
-    - name: TARGET_WORKSPACE_ID
-      value: $(FABRIC_WORKSPACE_ID)
-    - name: TEST_ENVIRONMENT
-      value: PROD
-  - ${{ else }}:
-    - name: TARGET_WORKSPACE_ID
-      value: $(FABRIC_DEV_WORKSPACE_ID)
-    - name: TEST_ENVIRONMENT
-      value: DEV
+  # Which <name>.<environment>.Tests functions to run. ANY tests always run too.
+  - name: TEST_ENVIRONMENT
+    value: PROD
 
 stages:
   # One stage, because an exclusive lock is released when its stage ends. Splitting these jobs into stages
@@ -125,7 +117,7 @@ stages:
                     FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
                     FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
                     FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
-                    FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
+                    FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
 
       - job: PqlTest
         displayName: DAX tests
@@ -138,14 +130,14 @@ stages:
           - script: pip install -r requirements.txt
             displayName: Install fab-test
 
-          # Runs the branch's tests and the ANY tests; fails if any test fails or cannot run.
+          # Runs the TEST_ENVIRONMENT tests and the ANY tests; fails if any test fails or cannot run.
           - pwsh: deployment/test_models.ps1
             displayName: Test published semantic models
             env:
               FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
               FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
               FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
-              FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
+              FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
 
           - script: python scripts/show_results.py pql_test
             displayName: List DAX tests
