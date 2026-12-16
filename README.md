@@ -2,7 +2,7 @@
 
 An Azure DevOps pipeline that tests a Power BI semantic model and report on every change. It records each result in Microsoft Fabric.
 
-When you change anything under [sample/](sample/) on `dev` or `main`, the pipeline runs three stages:
+When you change a semantic model or report under [sample/](sample/) on `dev` or `main`, the pipeline runs three jobs in order:
 
 | Job | What it does | Fails when |
 |---|---|---|
@@ -10,7 +10,7 @@ When you change anything under [sample/](sample/) on `dev` or `main`, the pipeli
 | **Publish and refresh** | Publishes every semantic model and report to a Fabric workspace, then refreshes each model | Publish or any refresh fails |
 | **DAX tests** | `fab-test pql-test` runs each model's DAX tests against its published copy | Any test fails or cannot run |
 
-Each stage runs only if the one before it passed. The branch decides where the model goes and which tests run:
+Each job runs only if the one before it passed. Runs [go one at a time](#one-run-at-a-time), so each push is published and tested before the next one starts. The branch decides where the model goes and which tests run:
 
 | Branch | Publishes to | DAX tests |
 |---|---|---|
@@ -63,7 +63,7 @@ Leave out the Eventhouse pair or the Lakehouse pair to send telemetry to just on
 
 ### 4. Create the environment and its lock
 
-The lock makes runs take turns in the workspace. It is set in Azure DevOps, not in YAML.
+The lock makes runs take turns. Both `dev` and `main` use this one environment. It is set in Azure DevOps, not in YAML.
 
 1. In **Pipelines > Environments**, select **New environment**. Name it exactly `fab-test-dev`, and choose **None** for the resource.
 2. Open the environment, then its **Approvals and checks** tab.
@@ -94,13 +94,13 @@ The first run publishes `SampleModel` (semantic model and report) to the branch'
 
 The push starts the pipeline. Open the run to watch the three jobs. The **List ... tests** steps print every test, passed and failed. The analysis and test jobs publish their result files as pipeline artifacts: `static-analysis` and `dax-tests`.
 
-You can also edit the files under `sample/` directly in Azure Repos. A push to `main` starts a run only if it changes a file in a `*.SemanticModel` or `*.Report` folder under `sample/`. Other files, such as a `.pbip` file or this README, do not start one. **Run pipeline** starts a run at any time.
+You can also edit the files under `sample/` directly in Azure Repos. A push to `dev` or `main` starts a run only if it changes a file in a `*.SemanticModel` or `*.Report` folder under `sample/`. Other files, such as a `.pbip` file or this README, do not start one. **Run pipeline** starts a run at any time.
 
 The trigger decides when a run starts, not what it covers: every run tests and publishes all the models and reports in `sample/`, not only the changed ones.
 
 ### One run at a time
 
-Every run publishes to the same workspace, so two runs at once could test each other's models. The pipeline prevents this with three settings:
+Every run on a branch publishes to the same workspace, so two runs at once could test each other's models. The pipeline prevents this with three settings:
 
 | Setting | Where | Effect |
 |---|---|---|
@@ -108,9 +108,9 @@ Every run publishes to the same workspace, so two runs at once could test each o
 | `lockBehavior: sequential` | Stage in `azure-pipelines.yml` | Waiting runs stay queued and each one executes. The default, `runLatest`, cancels all but the newest. |
 | One stage for all three jobs | `azure-pipelines.yml` | The lock is held from static analysis through the DAX tests. It is released when the stage ends, so separate stages would let another run publish before the tests finish. |
 
-To check it, start two runs close together. The second waits at the stage until the first finishes, whether the first passes or fails.
+To check it, start two runs close together. The second waits at the stage until the first finishes, whether the first passes or fails. Runs on `dev` and `main` also wait for each other, because they share the environment.
 
-You can also edit the files under `sample/` directly in Azure Repos. Any commit to `dev` or `main` that changes `sample/` starts a run.
+Azure DevOps starts one run per **push**, not per commit. If you push three commits together, one run tests the last of them. Push commits separately to test each one.
 
 ### See a failure
 
@@ -120,10 +120,10 @@ An error-level BPA or PBIR finding stops the run at the **Static analysis** job,
 
 ## Add another semantic model
 
-Save the new PBIP project under `sample/`, then commit and push to `dev` or `main`. The pipeline finds every model and report there, so you don't edit `azure-pipelines.yml` or `deploy.py`. For each new model:
+Save the new PBIP project in `sample/` or a subfolder of it, then commit and push to `dev` or `main`. The pipeline finds every model and report there, so you don't edit `azure-pipelines.yml` or `deploy.py`. For each new model:
 
 - **Keep the folder name and display name the same.** A model whose `.platform` file says `"displayName": "Sales"` must be in a folder named `Sales.SemanticModel`. Publishing stops with an error if they differ.
-- **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed stage.
+- **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed jobs.
 - **Add DAX tests.** Install the [PQL.Assert](https://daxlib.org/package/PQL.Assert/) functions in the model and save at least one test function in it, named `<name>.DEV.Tests` (runs on `dev`), `<name>.PROD.Tests` (runs on `main`) or `<name>.ANY.Tests` (runs on both). In Power BI Desktop's DAX query view, define the function, then select **Update model with changes**. A `.dax` file in `DAXQueries` does not run unless the model has a function with the same name; the run fails if it is missing. A model with no tests for the branch is still published and refreshed, but the run finishes with a warning that it was not tested.
 
 Models are refreshed one after another. If one refresh fails, the others still run, and then the job fails and names each model that failed.
@@ -164,7 +164,7 @@ In the Lakehouse, each run writes `Files/fab-test-telemetry/<table>/<run_id>.jso
 | [scripts/show_results.py](scripts/show_results.py) | Prints every BPA, PBIR Inspector and DAX test to the log. `fab-test` itself prints only counts. |
 | [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX test functions in `SampleModel.SemanticModel/definition/functions.tmdl`, with query copies in `DAXQueries/*.Tests.dax` |
 
-`fab-test` matches the environment in a test's name exactly, so the DAX test stage runs it twice: once with `DEV` or `PROD`, and once with `ANY`. To test your own project, replace the contents of `sample/`.
+`fab-test` matches the environment in a test's name exactly, so the DAX test job runs it twice: once with `DEV` or `PROD`, and once with `ANY`. To test your own project, replace the contents of `sample/`.
 
 ## Run locally (optional)
 

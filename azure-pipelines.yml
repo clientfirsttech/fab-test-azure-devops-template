@@ -1,6 +1,7 @@
 # Static analysis -> publish and refresh -> DAX tests, with fab-test telemetry from each analyzer.
 # Covers every semantic model and report under sample/; a new one needs no change here.
-# Runs when anything under sample/ changes on dev or main, or on demand.
+# Runs when a semantic model or report under sample/ changes on dev or main, or on demand.
+# Runs go one at a time; see the stage below.
 # main publishes to FABRIC_WORKSPACE_ID and runs the PROD and ANY tests. Any other branch
 # publishes to FABRIC_DEV_WORKSPACE_ID and runs the DEV and ANY tests.
 trigger:
@@ -124,20 +125,8 @@ stages:
                     FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
                     FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
                     FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
-                    FABRIC_WORKSPACE_ID: $(FABRIC_WORKSPACE_ID)
+                    FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
 
-          - script: python deployment/deploy.py
-            displayName: Publish semantic models and reports, refresh models
-            env:
-              FABRIC_TENANT_ID: $(FABRIC_TENANT_ID)
-              FABRIC_SERVICE_PRINCIPAL_ID: $(FABRIC_SERVICE_PRINCIPAL_ID)
-              FABRIC_SERVICE_PRINCIPAL_SECRET: $(FABRIC_SERVICE_PRINCIPAL_SECRET)
-              FABRIC_WORKSPACE_ID: $(TARGET_WORKSPACE_ID)
-
-  - stage: Test
-    displayName: DAX tests
-    dependsOn: Publish
-    jobs:
       - job: PqlTest
         displayName: DAX tests
         dependsOn: Deploy
