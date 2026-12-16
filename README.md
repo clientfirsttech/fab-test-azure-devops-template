@@ -2,15 +2,15 @@
 
 An Azure DevOps pipeline that tests a Power BI semantic model and report on every change. It records each result in Microsoft Fabric.
 
-When you change anything under [sample/](sample/) on `main`, the pipeline runs three stages:
+When you change a semantic model or report under [sample/](sample/) on `main`, the pipeline runs three jobs in order:
 
-| Stage | What it does | Fails when |
+| Job | What it does | Fails when |
 |---|---|---|
 | **Static analysis** | `fab-test bpa` checks each semantic model (Best Practice Analyzer). `fab-test pbir` checks each report (PBIR Inspector). | Either finds an error-level issue |
 | **Publish and refresh** | Publishes every semantic model and report to a Fabric workspace, then refreshes each model | Publish or any refresh fails |
 | **DAX tests** | `fab-test pql-test` runs each model's DAX tests against its published copy | Any test fails or cannot run |
 
-Each stage runs only if the one before it passed. Every `fab-test` step sends its result to an Eventhouse and/or Lakehouse, including failed runs. `fab-test` is installed from PyPI as [`cft-fab-test`](https://pypi.org/project/cft-fab-test/).
+Each job runs only if the one before it passed. Runs [go one at a time](#one-run-at-a-time), so each push is published and tested before the next one starts. Every `fab-test` step sends its result to an Eventhouse and/or Lakehouse, including failed runs. `fab-test` is installed from PyPI as [`cft-fab-test`](https://pypi.org/project/cft-fab-test/).
 
 ## What you need
 
@@ -53,11 +53,19 @@ In **Pipelines > Library**, create a variable group named exactly `fab-test-tele
 
 Leave out the Eventhouse pair or the Lakehouse pair to send telemetry to just one destination. Each pair turns its destination on; there is no other switch.
 
-### 4. Create the pipeline
+### 4. Create the environment and its lock
+
+The lock makes runs take turns in the workspace. It is set in Azure DevOps, not in YAML.
+
+1. In **Pipelines > Environments**, select **New environment**. Name it exactly `fab-test-dev`, and choose **None** for the resource.
+2. Open the environment, then its **Approvals and checks** tab.
+3. Add the **Exclusive lock** check. Set its timeout longer than you expect a run to wait in the queue: a run that waits past the timeout does not execute.
+
+### 5. Create the pipeline
 
 1. **Pipelines > New pipeline > Azure Repos Git**, pick the repository, then **Existing Azure Pipelines YAML file** and choose `/azure-pipelines.yml`.
 2. Select **Run**.
-3. On the first run, select **Permit** when the run asks for access to the `fab-test-telemetry` variable group.
+3. On the first run, select **Permit** when the run asks for access to the `fab-test-telemetry` variable group or the `fab-test-dev` environment.
 
 The pipeline runs on a Microsoft-hosted Windows agent because the BPA and PBIR Inspector tools ship as Windows binaries. If the run reports *No hosted parallelism has been purchased or granted*, request the free grant at <https://aka.ms/azpipelines-parallelism-request>.
 
@@ -76,25 +84,41 @@ The first run publishes `SampleModel` (semantic model and report) to the workspa
    git push
    ```
 
-The push starts the pipeline. Open the run to watch the three stages. The **List ... tests** steps print every test, passed and failed. Each stage publishes its result files as a pipeline artifact: `static-analysis` and `dax-tests`.
+The push starts the pipeline. Open the run to watch the three jobs. The **List ... tests** steps print every test, passed and failed. The analysis and test jobs publish their result files as pipeline artifacts: `static-analysis` and `dax-tests`.
 
-You can also edit the files under `sample/` directly in Azure Repos. Any commit to `main` that changes `sample/` starts a run.
+You can also edit the files under `sample/` directly in Azure Repos. A push to `main` starts a run only if it changes a file in a `*.SemanticModel` or `*.Report` folder under `sample/`. Other files, such as a `.pbip` file or this README, do not start one. **Run pipeline** starts a run at any time.
+
+The trigger decides when a run starts, not what it covers: every run tests and publishes all the models and reports in `sample/`, not only the changed ones.
+
+### One run at a time
+
+Every run publishes to the same workspace, so two runs at once could test each other's models. The pipeline prevents this with three settings:
+
+| Setting | Where | Effect |
+|---|---|---|
+| **Exclusive lock** check | `fab-test-dev` environment | Only one run at a time can enter the stage that uses the environment |
+| `lockBehavior: sequential` | Stage in `azure-pipelines.yml` | Waiting runs stay queued and each one executes. The default, `runLatest`, cancels all but the newest. |
+| One stage for all three jobs | `azure-pipelines.yml` | The lock is held from static analysis through the DAX tests. It is released when the stage ends, so separate stages would let another run publish before the tests finish. |
+
+To check it, start two runs close together. The second waits at the stage until the first finishes, whether the first passes or fails.
+
+Azure DevOps starts one run per **push**, not per commit. If you push three commits together, one run tests the last of them. Push commits separately to test each one.
 
 ### See a failure
 
 Open `sample/SampleModel.SemanticModel/definition/functions.tmdl`, find `function 'Example.DEV.Tests'`, and change both `4636` values on its last line to `4637`. (Edit this file, not the `.dax` copy: the pipeline runs the test functions saved in the model.) Commit and push to `main`. Static analysis and publish pass, and **DAX tests** fails. The failure is still recorded in telemetry with `status` `failed`. Change it back to fix the run.
 
-An error-level BPA or PBIR finding stops the run at **Static analysis**, so nothing is published.
+An error-level BPA or PBIR finding stops the run at the **Static analysis** job, so nothing is published.
 
 ## Add another semantic model
 
-Save the new PBIP project under `sample/`, then commit and push to `main`. The pipeline finds every model and report there, so you don't edit `azure-pipelines.yml` or `deploy.py`. For each new model:
+Save the new PBIP project in `sample/` or a subfolder of it, then commit and push to `main`. The pipeline finds every model and report there, so you don't edit `azure-pipelines.yml` or `deploy.py`. For each new model:
 
 - **Keep the folder name and display name the same.** A model whose `.platform` file says `"displayName": "Sales"` must be in a folder named `Sales.SemanticModel`. Publishing stops with an error if they differ.
-- **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed stage.
+- **Give it access to its data.** If the source needs credentials, the first refresh fails until you set them on the published model in Fabric. Set them, then rerun the failed jobs.
 - **Add DAX tests.** Install the [PQL.Assert](https://daxlib.org/package/PQL.Assert/) functions in the model and save at least one test function named `<name>.DEV.Tests` in it. In Power BI Desktop's DAX query view, define the function, then select **Update model with changes**. A `.dax` file in `DAXQueries` does not run unless the model has a function with the same name; the run fails if it is missing. A model with no DEV tests is still published and refreshed, but the run finishes with a warning that it was not tested.
 
-Models are refreshed one after another. If one refresh fails, the others still run, and then the stage fails and names each model that failed.
+Models are refreshed one after another. If one refresh fails, the others still run, and then the job fails and names each model that failed.
 
 ## See the telemetry
 
@@ -124,14 +148,14 @@ In the Lakehouse, each run writes `Files/fab-test-telemetry/<table>/<run_id>.jso
 
 | File | Purpose |
 |---|---|
-| [azure-pipelines.yml](azure-pipelines.yml) | The three stages. It maps Azure DevOps build variables onto the names `fab-test` reads for each record's repository, branch, commit, run and actor, and sets `AZURE_DEVOPS=true` so `origin` is `azure-devops`. |
+| [azure-pipelines.yml](azure-pipelines.yml) | The three jobs, in one stage that runs take turns to enter. It maps Azure DevOps build variables onto the names `fab-test` reads for each record's repository, branch, commit, run and actor, and sets `AZURE_DEVOPS=true` so `origin` is `azure-devops`. |
 | [requirements.txt](requirements.txt) | `cft-fab-test` with its Eventhouse and Lakehouse extras, pinned exactly because it is a pre-release |
 | [fab-test.yml](fab-test.yml) | `fab-test` settings. `artifact_dir: sample` points it at the sample project. |
 | [deployment/deploy.py](deployment/deploy.py) | Publishes every model and report in `sample/` with [`fabric-cicd`](https://pypi.org/project/fabric-cicd/), then refreshes each model through the Power BI REST API and waits for it to finish |
 | [scripts/show_results.py](scripts/show_results.py) | Prints every BPA, PBIR Inspector and DAX test to the log. `fab-test` itself prints only counts. |
 | [sample/](sample/) | A PBIP project: semantic model in TMDL, report in PBIR, DAX test functions in `SampleModel.SemanticModel/definition/functions.tmdl`, with query copies in `DAXQueries/*.Tests.dax` |
 
-The DAX test stage runs `fab-test pql-test --env DEV`, which runs every `<name>.DEV.Tests` function in every published model. To test your own project, replace the contents of `sample/`.
+The DAX test job runs `fab-test pql-test --env DEV`, which runs every `<name>.DEV.Tests` function in every published model. To test your own project, replace the contents of `sample/`.
 
 ## Run locally (optional)
 
